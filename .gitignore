@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# 构建产物
+build/
+dist/
+dist-ondir/
+*.spec
+
+# 第三方二进制（UPX 便携版，可重新下载，不入库）
+tools/
+
+# IDE
+.idea/
+
+# 密钥/本地配置（key 应放在环境变量，此处兜底）
+.env
+*.key
