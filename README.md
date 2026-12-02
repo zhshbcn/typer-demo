@@ -1,13 +1,18 @@
 # typer-demo
 
-一个用 [Typer](https://typer.tiangolo.com/) 构建的 Python 命令行程序，并发查询高德区县级实况天气，并演示用 PyInstaller 打包成 Windows exe。
+一个用 [Typer](https://typer.tiangolo.com/) 构建的 Windows 命令行工具集，按 `base.Tool` 契约组织，每个工具同时提供人类可读与 `--json` 两种输出，可用 PyInstaller 打包成单文件 exe。
 
 ## 功能
 
-| 命令 | 说明 |
-| --- | --- |
-| `weather` | 并发查询一个或多个区县的实况天气（数据来源：[高德地图 API](https://lbs.amap.com/)） |
-| `info` | 显示程序信息 |
+| 命令 | 说明 | 依赖 |
+| --- | --- | --- |
+| `timestamp` | Unix 时间戳 ↔ 人类时间互转、时区换算（秒/毫秒自动识别） | 标准库 |
+| `qrcode` | 生成二维码（PNG 文件或终端 ASCII） | qrcode / pillow |
+| `randdata` | 生成测试数据：手机号（真实号段）/ 身份证（校验位正确）/ 银行卡（Luhn）/ 中文姓名 | 标准库 |
+| `weather` | 并发查询一个或多个区县的实况天气（数据来源：[高德地图 API](https://lbs.amap.com/)） | httpx + 高德 key |
+| `info` | 显示程序信息 | - |
+
+所有工具都支持 `--json` 输出结构化数据（退出码 0=成功/1=失败），供脚本或 AI skill 解析。
 
 ## 环境要求
 

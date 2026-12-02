@@ -153,6 +153,7 @@ class WeatherTool(Tool):
     """天气查询工具：数据逻辑与两种输出格式的统一入口。"""
 
     name = "weather"
+    description = "并发查询区县级实况天气（高德）"
 
     def run(
         self, addresses: list[str], timeout: float = 15.0, key: str | None = None

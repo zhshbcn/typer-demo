@@ -9,10 +9,13 @@ import sys
 
 import typer
 
-from typer_demo.base import get_tool
+from typer_demo.base import get_tool, iter_tools
 from typer_demo.weather import MissingKeyError  # noqa: F401  # 注册副作用 + 异常类型
+from typer_demo import qrcode as _qrcode  # noqa: F401  # noqa 后续工具同理：import 即注册
+from typer_demo import randdata as _randdata  # noqa: F401
+from typer_demo import timestamp as _timestamp  # noqa: F401
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 app = typer.Typer(help="typer-demo：一个简单的 Typer 示例程序（区县级实况天气查询）")
 
@@ -31,7 +34,7 @@ def _emit(tool, results, json_output: bool) -> None:
         typer.echo(tool.dump_json(payload))
     else:
         tool.render(results, out=_typer_out)
-    if payload["failed"]:
+    if payload.get("failed", 0):
         raise typer.Exit(code=1)
 
 
@@ -58,16 +61,69 @@ def weather(
 
 
 @app.command()
+def timestamp(
+    value: str = typer.Argument(None, help="Unix 时间戳（秒/毫秒自动识别）或时间字符串；留空显示当前时间"),
+    tz: str = typer.Option(None, "--tz", help="目标时区，如 Asia/Shanghai / America/New_York"),
+    json_output: bool = typer.Option(False, "--json", help="以 JSON 输出"),
+):
+    """Unix 时间戳与人类时间互转、时区换算。"""
+    tool = get_tool("timestamp")
+    try:
+        result = tool.run(value, tz)
+    except ValueError as e:
+        typer.secho(str(e), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    _emit(tool, result, json_output)
+
+
+@app.command("qrcode")
+def qrcode_cmd(
+    text: str = typer.Argument(..., help="二维码内容（文本/URL）"),
+    output: str = typer.Option(None, "--output", "-o", help="保存为 PNG 的路径；缺省时在终端打印 ASCII"),
+    ecc: str = typer.Option("M", "--ecc", help="纠错级别 L/M/Q/H"),
+    box_size: int = typer.Option(10, "--box-size", min=1, help="PNG 单元格像素"),
+    json_output: bool = typer.Option(False, "--json", help="以 JSON 输出（元数据，不含 ASCII 图）"),
+):
+    """生成二维码（PNG 文件或终端 ASCII）。"""
+    tool = get_tool("qrcode")
+    try:
+        result = tool.run(text, output=output, ecc=ecc, box_size=box_size)
+    except (ValueError, OSError) as e:
+        typer.secho(str(e), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    _emit(tool, result, json_output)
+
+
+@app.command()
+def randdata(
+    data_type: list[str] = typer.Option(
+        ["phone"], "--type", "-T", help="数据类型，可重复或逗号分隔：phone/idcard/bankcard/name/all"
+    ),
+    count: int = typer.Option(5, "--count", "-n", min=1, max=1000, help="每种类型生成的条数"),
+    json_output: bool = typer.Option(False, "--json", help="以 JSON 输出"),
+):
+    """生成格式合法的测试数据（手机号/身份证/银行卡/中文姓名）。"""
+    tool = get_tool("randdata")
+    try:
+        result = tool.run(data_type, count=count)
+    except ValueError as e:
+        typer.secho(str(e), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    _emit(tool, result, json_output)
+
+
+@app.command()
 def info():
     """显示程序信息。"""
     typer.secho(f"typer-demo v{__version__}", fg=typer.colors.GREEN, bold=True)
-    typer.echo("基于 Typer 的命令行工具，查询高德区县级实况天气")
+    typer.echo("基于 Typer 的命令行工具集（工具均可加 --json 供程序/skill 调用）")
     typer.echo("")
     typer.echo("命令：")
-    typer.echo("  weather <地址...>  并发查询实况天气（如：weather 海淀区 浦东新区）")
-    typer.echo("  info               显示本信息")
+    for tool in iter_tools():
+        typer.echo(f"  {tool.name:<10}  {tool.description}")
+    typer.echo(f"  {'info':<10}  显示本信息")
     typer.echo("")
-    typer.echo("环境要求：设置 AMAP_API_KEY 环境变量，或用 weather --key 传入高德 key")
+    typer.echo("环境要求：weather 需设置 AMAP_API_KEY 环境变量（或用 --key 传入）")
 
 
 def main() -> None:

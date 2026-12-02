@@ -20,6 +20,7 @@ class Tool(ABC):
     """工具基类：数据逻辑 + 两种输出格式，三件套缺一不可。"""
 
     name: str = ""
+    description: str = ""  # 一句话用途，info 命令会展示
 
     def dump_json(self, payload: dict) -> str:
         """统一 JSON 序列化参数：UTF-8、缩进、保留非 ASCII 字符。"""
@@ -57,3 +58,8 @@ def get_tool(name: str) -> Tool:
         return _TOOLS[name]
     except KeyError:
         raise KeyError(f"未注册的工具：{name}（已注册：{sorted(_TOOLS)}）") from None
+
+
+def iter_tools() -> list[Tool]:
+    """所有已注册工具，按名称排序（info 命令展示用）。"""
+    return [_TOOLS[name] for name in sorted(_TOOLS)]
