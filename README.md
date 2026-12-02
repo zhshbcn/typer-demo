@@ -61,6 +61,25 @@ typer-demo v0.1.0
 
 `weather` 支持精确到区县的多个地址（空格分隔，如 `weather 杭州市西湖区 浦东新区`），内部用 `asyncio` + `httpx.AsyncClient` 并发请求（并发上限 3，触发高德并发限制时自动退避重试）；单个地址失败不影响其他地址，任一失败时退出码为 1。
 
+### 机器可读输出（供程序/skill 调用）
+
+加 `--json` 参数输出结构化 JSON（无彩色格式，UTF-8），配合退出码（0=全部成功，1=任一失败）供脚本或其他工具解析：
+
+```bash
+$ typer-demo weather 海淀区 --json
+{
+  "total": 1,
+  "failed": 0,
+  "results": [
+    { "address": "海淀区", "ok": true, "location": "海淀区", "description": "阴",
+      "temperature": "9", "humidity": "49", "wind_direction": "东北",
+      "wind_power": "≤3", "report_time": "2026-12-02 15:08:59" }
+  ]
+}
+```
+
+本仓库配套了一个 Claude Code 个人技能（`~/.claude/skills/weather-query/SKILL.md`），指导 AI 以 `--json` 模式调用此工具查询天气。
+
 ## 项目结构
 
 ```
@@ -70,7 +89,13 @@ src/typer_demo/
 └── weather.py    # 数据层：高德天气客户端（纯 httpx，可脱离 CLI 复用）
 ```
 
-设计原则：`weather.py` 不感知 CLI 的存在（输入函数参数、输出 dataclass、失败抛异常），展示与数据分离。
+设计原则与架构约定（新增工具时必须遵守）：
+
+- **每个业务工具 = 一个模块**（如 `weather.py`），继承 `base.Tool` 并调用 `register_tool()` 注册
+- **每个工具必须同时实现两种输出格式**：`render()`（人类可读）与 `to_payload()`（JSON）——缺任何一个，实例化或注册时直接报错（ABC 抽象方法 + 注册校验双重保证）
+- `app.py` 只做参数定义与输出通道分发，禁止堆积具体工具的格式化逻辑
+- 工具模块不 `import typer`：人类可读输出通过 `out` 回调写出，颜色用 `"red"`/`"cyan"` 等词面值由 CLI 层映射
+- `info` 为框架元命令，不适用双格式约定
 
 ## 打包 exe
 

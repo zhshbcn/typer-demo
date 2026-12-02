@@ -1,20 +1,38 @@
-"""typer-demo 的命令行界面：只负责参数定义与结果展示。"""
+"""typer-demo 的命令行界面：只负责参数定义与输出通道。
 
-import asyncio
+规矩（见 base.py 与 README 架构约定）：每个业务工具必须同时实现
+render（人类可读）与 to_payload（JSON）两种输出格式，缺一注册时报错。
+本文件不堆积任何具体工具的格式化逻辑。
+"""
+
 import sys
 
 import typer
 
-from typer_demo.weather import (
-    MissingKeyError,
-    Weather,
-    WeatherError,
-    get_weathers,
-)
+from typer_demo.base import get_tool
+from typer_demo.weather import MissingKeyError  # noqa: F401  # 注册副作用 + 异常类型
 
 __version__ = "0.1.0"
 
 app = typer.Typer(help="typer-demo：一个简单的 Typer 示例程序（区县级实况天气查询）")
+
+_COLORS = {"red": typer.colors.RED, "green": typer.colors.GREEN, "cyan": typer.colors.CYAN}
+
+
+def _typer_out(text: str, fg: str | None = None, bold: bool = False, err: bool = False) -> None:
+    """base.Writer 的 typer 实现：把颜色词映射为 typer 颜色。"""
+    typer.secho(text, fg=_COLORS.get(fg), bold=bold, err=err)
+
+
+def _emit(tool, results, json_output: bool) -> None:
+    """统一输出：两种格式二选一，失败计数决定退出码（对所有工具通用）。"""
+    payload = tool.to_payload(results)
+    if json_output:
+        typer.echo(tool.dump_json(payload))
+    else:
+        tool.render(results, out=_typer_out)
+    if payload["failed"]:
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -24,35 +42,19 @@ def weather(
     ),
     timeout: float = typer.Option(15.0, "--timeout", "-t", help="请求超时秒数"),
     key: str = typer.Option(None, "--key", envvar="AMAP_API_KEY", help="高德 API key（默认读环境变量）"),
+    json_output: bool = typer.Option(False, "--json", help="以 JSON 输出（供程序/skill 解析，无彩色格式）"),
 ):
     """并发查询一个或多个地址的区县级实况天气（数据来源：高德地图）。"""
+    tool = get_tool("weather")
     try:
-        results = asyncio.run(get_weathers(cities, timeout=timeout, key=key))
+        results = tool.run(cities, timeout=timeout, key=key)
     except MissingKeyError as e:
-        typer.secho(str(e), fg=typer.colors.RED, err=True)
+        if json_output:
+            typer.echo(tool.dump_json({"error": str(e)}))
+        else:
+            typer.secho(str(e), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
-
-    failed = 0
-    for i, (addr, result) in enumerate(results):
-        if i > 0:
-            typer.echo("")
-        if isinstance(result, WeatherError):
-            typer.secho(f"[{addr}] {result}", fg=typer.colors.RED, err=True)
-            failed += 1
-            continue
-        render_weather(result)
-
-    if failed:
-        raise typer.Exit(code=1)
-
-
-def render_weather(data: Weather) -> None:
-    typer.secho(f"{data.location} 实况天气", fg=typer.colors.CYAN, bold=True)
-    typer.echo(f"  天气：{data.description}")
-    typer.echo(f"  温度：{data.temperature}°C")
-    typer.echo(f"  湿度：{data.humidity}%")
-    typer.echo(f"  风向：{data.wind_direction}  风力：{data.wind_power} 级")
-    typer.echo(f"  （数据发布于 {data.report_time}）")
+    _emit(tool, results, json_output)
 
 
 @app.command()

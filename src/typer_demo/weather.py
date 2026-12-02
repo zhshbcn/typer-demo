@@ -1,18 +1,18 @@
-"""高德地图天气查询客户端。
+"""高德地图天气查询工具。
 
 流程：地址 → geocode/geo 拿 adcode → weather/weatherInfo 查实况。
-只负责请求与数据解析，不做任何展示（不依赖 typer），
-抛出的 WeatherError 系列由 CLI 层负责转换为用户提示。
-
-支持并发批量查询：get_weathers() 基于 httpx.AsyncClient + asyncio，
-用信号量限制并发数以照顾高德免费额度的 QPS 限制。
+实现 base.Tool 契约：run（数据逻辑）+ to_payload（JSON）+ render（人类可读），
+不依赖任何 CLI 库（typer 只出现在 app.py）。
 """
 
 import asyncio
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from typing import Any
 
 import httpx
+
+from typer_demo.base import Tool, Writer, register_tool
 
 AMAP_GEO_URL = "https://restapi.amap.com/v3/geocode/geo"
 AMAP_WEATHER_URL = "https://restapi.amap.com/v3/weather/weatherInfo"
@@ -22,16 +22,8 @@ MAX_CONCURRENCY = 3  # 并发上限：高德个人 key 有并发单元限制（�
 QPS_RETRIES = 2  # 被限流时的重试次数
 
 
-def _is_qps_limited(err: WeatherError) -> bool:
-    return "CUQPS" in str(err)
-
-
 class WeatherError(Exception):
     """天气查询失败（网络错误、API 错误、缺 key 等），message 面向最终用户。"""
-
-
-def _is_qps_limited(err: WeatherError) -> bool:
-    return "CUQPS" in str(err)
 
 
 class MissingKeyError(WeatherError):
@@ -71,6 +63,10 @@ def resolve_key(key: str | None = None) -> str:
     if not key:
         raise MissingKeyError()
     return key
+
+
+def _is_qps_limited(err: WeatherError) -> bool:
+    return "CUQPS" in str(err)
 
 
 async def _fetch_one(
@@ -151,3 +147,49 @@ def get_weather(address: str, timeout: float = 15.0, key: str | None = None) -> 
     if isinstance(result, WeatherError):
         raise result
     return result
+
+
+class WeatherTool(Tool):
+    """天气查询工具：数据逻辑与两种输出格式的统一入口。"""
+
+    name = "weather"
+
+    def run(
+        self, addresses: list[str], timeout: float = 15.0, key: str | None = None
+    ) -> list[tuple[str, "Weather | WeatherError"]]:
+        return asyncio.run(get_weathers(addresses, timeout=timeout, key=key))
+
+    def to_payload(self, results: Any) -> dict:
+        """结果 → 结构化 dict：成功项展开 Weather 字段，失败项带 error。"""
+        items = []
+        for addr, result in results:
+            if isinstance(result, WeatherError):
+                items.append({"address": addr, "ok": False, "error": str(result)})
+            else:
+                items.append({"address": addr, "ok": True, **asdict(result)})
+        return {
+            "total": len(items),
+            "failed": sum(1 for item in items if not item["ok"]),
+            "results": items,
+        }
+
+    def render(self, results: Any, out: Writer) -> None:
+        """人类可读输出；颜色用词面值，由 CLI 层映射。"""
+        for i, (addr, result) in enumerate(results):
+            if i > 0:
+                out("")
+            if isinstance(result, WeatherError):
+                out(f"[{addr}] {result}", fg="red", err=True)
+                continue
+            self._render_one(result, out)
+
+    def _render_one(self, data: Weather, out: Writer) -> None:
+        out(f"{data.location} 实况天气", fg="cyan", bold=True)
+        out(f"  天气：{data.description}")
+        out(f"  温度：{data.temperature}°C")
+        out(f"  湿度：{data.humidity}%")
+        out(f"  风向：{data.wind_direction}  风力：{data.wind_power} 级")
+        out(f"  （数据发布于 {data.report_time}）")
+
+
+register_tool(WeatherTool())
